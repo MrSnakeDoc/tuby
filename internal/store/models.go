@@ -54,3 +54,14 @@ type ChannelSummary struct {
 	ImageURL      string
 	ThumbnailURLs []string
 }
+
+type BackupReconciliation struct {
+	ChannelYouTubeID   string
+	NotificationCutoff time.Time
+	SeenVideos         []BackupSeenVideo
+}
+
+type BackupSeenVideo struct {
+	YouTubeID string
+	WatchedAt time.Time
+}

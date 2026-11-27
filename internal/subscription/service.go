@@ -256,7 +256,12 @@ func (s *Service) saveFeed(
 	if err != nil {
 		return err
 	}
+	reconciliation, err := s.store.BackupReconciliation(ctx, channelID)
+	if err != nil {
+		return err
+	}
 	videos := storeVideos(result.Feed.Videos, preferences)
+	notificationVideos := eligibleNotificationVideos(videos, reconciliation)
 	sync := store.ChannelSync{
 		Channel: store.Channel{
 			YouTubeID:   result.Feed.ChannelID,
@@ -267,7 +272,8 @@ func (s *Service) saveFeed(
 			IncludeLong: preferences.IncludeLong, IncludeShorts: preferences.IncludeShorts,
 		},
 		Videos:             videos,
-		NotificationEvents: s.notificationEvents(notificationChannel, result.Feed.Title, videos),
+		FeedVideoIDs:       feedVideoIDs(result.Feed.Videos),
+		NotificationEvents: s.notificationEvents(notificationChannel, result.Feed.Title, notificationVideos),
 		ETag:               result.ETag,
 		Modified:           result.LastModified,
 		PurgeBefore:        retentionCutoff(),
@@ -276,7 +282,7 @@ func (s *Service) saveFeed(
 	if err != nil {
 		return fmt.Errorf("save channel feed: %w", err)
 	}
-	browserEvents := browserNotifications(notificationChannel, result.Feed.Title, syncResult.InsertedVideos)
+	browserEvents := browserNotifications(notificationChannel, result.Feed.Title, syncResult.NotificationVideos)
 	after, err := s.store.ChannelContentVersion(ctx, channelID)
 	if err != nil {
 		s.publishWithBrowserNotifications("channel.updated", channelID, browserEvents, preferences.CategoryID)
@@ -367,6 +373,35 @@ func storeVideos(videos []youtube.Video, preferences ContentPreferences) []store
 		})
 	}
 	return stored
+}
+
+func feedVideoIDs(videos []youtube.Video) []string {
+	result := make([]string, 0, len(videos))
+	for _, video := range videos {
+		result = append(result, video.YouTubeID)
+	}
+	return result
+}
+
+func eligibleNotificationVideos(
+	videos []store.Video,
+	reconciliation *store.BackupReconciliation,
+) []store.Video {
+	if reconciliation == nil {
+		return videos
+	}
+	seen := make(map[string]struct{}, len(reconciliation.SeenVideos))
+	for _, video := range reconciliation.SeenVideos {
+		seen[video.YouTubeID] = struct{}{}
+	}
+	result := make([]store.Video, 0, len(videos))
+	for _, video := range videos {
+		if _, exists := seen[video.YouTubeID]; exists || !video.PublishedAt.After(reconciliation.NotificationCutoff) {
+			continue
+		}
+		result = append(result, video)
+	}
+	return result
 }
 
 func validatePreferences(preferences ContentPreferences) error {

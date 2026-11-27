@@ -13,6 +13,7 @@ var ErrChannelNotFound = errors.New("channel not found")
 type ChannelSync struct {
 	Channel            Channel
 	Videos             []Video
+	FeedVideoIDs       []string
 	NotificationEvents map[string]NotificationEvent
 	ETag               string
 	Modified           string
@@ -20,7 +21,8 @@ type ChannelSync struct {
 }
 
 type SyncResult struct {
-	InsertedVideos []Video
+	InsertedVideos     []Video
+	NotificationVideos []Video
 }
 
 func (s *Store) Channel(ctx context.Context, channelID string) (Channel, error) {
@@ -96,7 +98,7 @@ func (s *Store) SaveSyncWithResult(ctx context.Context, sync ChannelSync) (SyncR
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("begin channel sync: %w", err)
 	}
-	inserted, err := saveSync(transaction, sync, time.Now().UTC())
+	result, err := saveSync(transaction, sync, time.Now().UTC())
 	if err != nil {
 		_ = transaction.Rollback()
 		return SyncResult{}, err
@@ -104,7 +106,7 @@ func (s *Store) SaveSyncWithResult(ctx context.Context, sync ChannelSync) (SyncR
 	if err := transaction.Commit(); err != nil {
 		return SyncResult{}, fmt.Errorf("commit channel sync: %w", err)
 	}
-	return SyncResult{InsertedVideos: inserted}, nil
+	return result, nil
 }
 
 func (s *Store) RecordSyncFailure(ctx context.Context, channelID string, cause error, nextCheck time.Time) error {
@@ -135,9 +137,13 @@ WHERE youtube_id = ?`, etag, modified, formatTime(now), formatTime(now), formatT
 	return requireChannel(result, channelID)
 }
 
-func saveSync(transaction *sql.Tx, sync ChannelSync, now time.Time) ([]Video, error) {
+func saveSync(transaction *sql.Tx, sync ChannelSync, now time.Time) (SyncResult, error) {
 	channel := channelWithTimestamps(sync.Channel, now)
-	_, err := transaction.Exec(`
+	reconciliation, err := loadBackupReconciliation(transaction, channel.YouTubeID)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	_, err = transaction.Exec(`
 INSERT INTO channels(youtube_id, source_url, title, avatar_url, feed_etag, feed_last_modified,
     last_checked_at, last_successful_sync_at, next_check_at, failure_count, last_error,
     include_long, include_shorts, category_id, position, created_at, updated_at)
@@ -152,33 +158,72 @@ ON CONFLICT(youtube_id) DO UPDATE SET source_url = excluded.source_url, title = 
 		sync.Modified, formatTime(now), formatTime(now), channel.IncludeLong, channel.IncludeShorts,
 		channel.CategoryID, channel.CategoryID, formatTime(channel.CreatedAt), formatTime(now))
 	if err != nil {
-		return nil, fmt.Errorf("save channel %q during sync: %w", channel.YouTubeID, err)
+		return SyncResult{}, fmt.Errorf("save channel %q during sync: %w", channel.YouTubeID, err)
 	}
+	result, err := saveSyncedVideos(transaction, sync, now, reconciliation)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	if err := purgeDisabledVideos(transaction, channel); err != nil {
+		return SyncResult{}, err
+	}
+	if sync.PurgeBefore != nil {
+		if err := purgeStaleVideos(transaction, channel.YouTubeID, *sync.PurgeBefore); err != nil {
+			return SyncResult{}, err
+		}
+	}
+	if err := completeBackupReconciliation(transaction, sync, reconciliation); err != nil {
+		return SyncResult{}, err
+	}
+	return result, nil
+}
+
+func saveSyncedVideos(
+	transaction *sql.Tx,
+	sync ChannelSync,
+	now time.Time,
+	reconciliation *BackupReconciliation,
+) (SyncResult, error) {
 	insertedVideos := make([]Video, 0)
+	notificationVideos := make([]Video, 0)
+	seen := backupSeenLookup(reconciliation)
 	for _, video := range sync.Videos {
-		inserted, err := saveSyncVideo(transaction, video, now)
+		watchedAt, restoredSeen := seen[video.YouTubeID]
+		inserted, err := saveSyncVideo(transaction, video, now, watchedAt)
 		if err != nil {
-			return nil, err
+			return SyncResult{}, err
 		}
 		if inserted {
 			insertedVideos = append(insertedVideos, video)
 		}
+		notificationEligible := inserted && !restoredSeen && afterBackupCutoff(video, reconciliation)
+		if notificationEligible {
+			notificationVideos = append(notificationVideos, video)
+		}
 		event, notify := sync.NotificationEvents[video.YouTubeID]
-		if inserted && notify {
+		if notificationEligible && notify {
 			if err := insertOutboxNotification(transaction, event, now); err != nil {
-				return nil, err
+				return SyncResult{}, err
 			}
 		}
 	}
-	if err := purgeDisabledVideos(transaction, channel); err != nil {
-		return nil, err
+	return SyncResult{InsertedVideos: insertedVideos, NotificationVideos: notificationVideos}, nil
+}
+
+func completeBackupReconciliation(
+	transaction *sql.Tx,
+	sync ChannelSync,
+	reconciliation *BackupReconciliation,
+) error {
+	if reconciliation == nil || len(sync.FeedVideoIDs) == 0 {
+		return nil
 	}
-	if sync.PurgeBefore != nil {
-		if err := purgeStaleVideos(transaction, channel.YouTubeID, *sync.PurgeBefore); err != nil {
-			return nil, err
-		}
+	if _, err := transaction.Exec(
+		`DELETE FROM backup_reconciliations WHERE channel_youtube_id = ?`, sync.Channel.YouTubeID,
+	); err != nil {
+		return fmt.Errorf("complete backup reconciliation for channel %q: %w", sync.Channel.YouTubeID, err)
 	}
-	return insertedVideos, nil
+	return nil
 }
 
 func purgeDisabledVideos(transaction *sql.Tx, channel Channel) error {
@@ -203,14 +248,21 @@ WHERE channel_youtube_id = ? AND last_seen_at < ? AND unseen = 0 AND watch_later
 	return nil
 }
 
-func saveSyncVideo(transaction *sql.Tx, video Video, now time.Time) (bool, error) {
+func saveSyncVideo(transaction *sql.Tx, video Video, now time.Time, watchedAt time.Time) (bool, error) {
 	video = videoWithTimestamps(video, now)
+	unseen := watchedAt.IsZero()
+	var watchedValue any
+	if !watchedAt.IsZero() {
+		watchedValue = formatTime(watchedAt)
+	}
 	result, err := transaction.Exec(`
-INSERT INTO videos(youtube_id, channel_youtube_id, title, url, thumbnail_url, published_at, discovered_at, last_seen_at, is_short)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO videos(youtube_id, channel_youtube_id, title, url, thumbnail_url, published_at, discovered_at,
+    last_seen_at, unseen, watched_at, is_short)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(youtube_id) DO NOTHING`,
 		video.YouTubeID, video.ChannelYouTubeID, video.Title, video.URL, video.ThumbnailURL,
-		formatTime(video.PublishedAt), formatTime(video.DiscoveredAt), formatTime(video.LastSeenAt), video.IsShort)
+		formatTime(video.PublishedAt), formatTime(video.DiscoveredAt), formatTime(video.LastSeenAt),
+		unseen, watchedValue, video.IsShort)
 	if err != nil {
 		return false, fmt.Errorf("insert video %q during sync: %w", video.YouTubeID, err)
 	}
@@ -230,6 +282,39 @@ UPDATE videos SET title = ?, url = ?, thumbnail_url = ?, published_at = ?,
 		return false, fmt.Errorf("update video %q during sync: %w", video.YouTubeID, err)
 	}
 	return false, nil
+}
+
+func loadBackupReconciliation(transaction *sql.Tx, channelID string) (*BackupReconciliation, error) {
+	row := transaction.QueryRow(`
+SELECT channel_youtube_id, notification_cutoff
+FROM backup_reconciliations WHERE channel_youtube_id = ?`, channelID)
+	value, err := scanBackupReconciliation(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load backup reconciliation for channel %q during sync: %w", channelID, err)
+	}
+	value.SeenVideos, err = listBackupSeenVideos(context.Background(), transaction, channelID)
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+func backupSeenLookup(value *BackupReconciliation) map[string]time.Time {
+	if value == nil {
+		return nil
+	}
+	result := make(map[string]time.Time, len(value.SeenVideos))
+	for _, video := range value.SeenVideos {
+		result[video.YouTubeID] = video.WatchedAt
+	}
+	return result
+}
+
+func afterBackupCutoff(video Video, value *BackupReconciliation) bool {
+	return value == nil || video.PublishedAt.After(value.NotificationCutoff)
 }
 
 func validateNotificationEvents(events map[string]NotificationEvent, videos []Video, channelID string) error {

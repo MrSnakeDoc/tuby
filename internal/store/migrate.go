@@ -158,6 +158,22 @@ ALTER TABLE channels ADD COLUMN notification_enabled_at TEXT;`,
 CREATE INDEX notification_outbox_available_idx
 ON notification_outbox(available_at, id);`,
 	},
+	{
+		version: 9,
+		query: `CREATE TABLE backup_reconciliations (
+    channel_youtube_id TEXT PRIMARY KEY REFERENCES channels(youtube_id) ON DELETE CASCADE,
+    notification_cutoff TEXT NOT NULL
+);
+
+CREATE TABLE backup_seen_videos (
+    youtube_id TEXT PRIMARY KEY,
+    channel_youtube_id TEXT NOT NULL REFERENCES backup_reconciliations(channel_youtube_id) ON DELETE CASCADE,
+    watched_at TEXT NOT NULL
+);
+
+CREATE INDEX backup_seen_videos_channel_idx
+ON backup_seen_videos(channel_youtube_id);`,
+	},
 }
 
 func (s *Store) initialize() error {

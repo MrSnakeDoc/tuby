@@ -89,6 +89,99 @@ func TestRefreshEnqueuesOnlyNewEligibleVideosAndFreezesNotification(t *testing.T
 	assertSingleBrowserNotification(t, updates.values, "new-video", "Veritasium", "New eligible video")
 }
 
+func TestRefreshReconcilesBackupStateWithoutHistoricalNotifications(t *testing.T) {
+	database := openTestStore(t)
+	initial := feedResult()
+	service := New(database, testResolver{}, &testFeedClient{result: initial})
+	ctx := context.Background()
+	if _, err := service.Add(ctx, initial.Feed.ChannelID, longOnly()); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Date(2026, time.November, 27, 8, 30, 0, 0, time.UTC)
+	activation := cutoff.Add(-30 * 24 * time.Hour)
+	if err := database.UpdateChannelNotificationLevel(
+		ctx, initial.Feed.ChannelID, store.NotificationMedium, activation,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SaveBackupReconciliation(ctx, store.BackupReconciliation{
+		ChannelYouTubeID: initial.Feed.ChannelID, NotificationCutoff: cutoff,
+		SeenVideos: []store.BackupSeenVideo{{YouTubeID: "restored-seen", WatchedAt: cutoff.Add(-time.Hour)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	refresh := feedResult()
+	refresh.Feed.Videos = append(refresh.Feed.Videos,
+		testLongVideo("historical", "Historical", cutoff),
+		testLongVideo("restored-seen", "Restored seen", cutoff.Add(time.Minute)),
+		testLongVideo("fresh", "Fresh", cutoff.Add(2*time.Minute)),
+	)
+	updates := &testPublisher{}
+	service = New(database, testResolver{}, &testFeedClient{result: refresh}, updates)
+	configureTestNotifications(service, nil)
+	if err := service.Refresh(ctx, initial.Feed.ChannelID); err != nil {
+		t.Fatal(err)
+	}
+	entry := requireSingleOutboxEntry(t, database)
+	if entry.VideoYouTubeID != "fresh" {
+		t.Fatalf("outbox entry = %#v, want fresh", entry)
+	}
+	assertSingleBrowserNotification(t, updates.values, "fresh", "Veritasium", "Fresh")
+	videos, err := database.ChannelVideos(ctx, initial.Feed.ChannelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored *store.Video
+	for index := range videos {
+		if videos[index].YouTubeID == "restored-seen" {
+			restored = &videos[index]
+			break
+		}
+	}
+	if restored == nil || restored.Unseen || restored.WatchedAt == nil {
+		t.Fatalf("restored seen video = %#v", restored)
+	}
+	if value, err := database.BackupReconciliation(ctx, initial.Feed.ChannelID); err != nil || value != nil {
+		t.Fatalf("backup reconciliation after refresh = %#v, %v", value, err)
+	}
+}
+
+func TestRefreshKeepsBackupReconciliationWithoutUsableFeed(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		result youtube.FetchResult
+		err    error
+	}{
+		{name: "not modified", result: youtube.FetchResult{NotModified: true}},
+		{name: "empty", result: youtube.FetchResult{Feed: youtube.Feed{
+			ChannelID: "UCHnyfMqiRRG1u-2MsSQLbXA", Title: "Veritasium",
+		}}},
+		{name: "failure", err: errors.New("RSS unavailable")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			database := openTestStore(t)
+			initial := feedResult()
+			service := New(database, testResolver{}, &testFeedClient{result: initial})
+			ctx := context.Background()
+			if _, err := service.Add(ctx, initial.Feed.ChannelID, longOnly()); err != nil {
+				t.Fatal(err)
+			}
+			if err := database.SaveBackupReconciliation(ctx, store.BackupReconciliation{
+				ChannelYouTubeID: initial.Feed.ChannelID, NotificationCutoff: time.Now().UTC(),
+				SeenVideos: []store.BackupSeenVideo{},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			service = New(database, testResolver{}, &testFeedClient{result: test.result, err: test.err})
+			_ = service.Refresh(ctx, initial.Feed.ChannelID)
+			value, err := database.BackupReconciliation(ctx, initial.Feed.ChannelID)
+			if err != nil || value == nil {
+				t.Fatalf("backup reconciliation = %#v, %v, want preserved", value, err)
+			}
+		})
+	}
+}
+
 func TestRefreshWithoutMessagesUsesMessageFreeVariant(t *testing.T) {
 	database := openTestStore(t)
 	initial := feedResult()

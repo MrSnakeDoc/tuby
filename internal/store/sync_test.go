@@ -50,6 +50,154 @@ func TestSaveSyncDeduplicatesVideosAndPreservesUserState(t *testing.T) {
 	}
 }
 
+func TestSaveSyncReconcilesSeenVideoWithoutNotification(t *testing.T) {
+	database := openStore(t, filepath.Join(t.TempDir(), "tuby.sqlite"))
+	t.Cleanup(func() { closeStore(t, database) })
+	saveReconciliationChannel(t, database)
+	cutoff := time.Date(2026, time.November, 27, 8, 30, 0, 0, time.UTC)
+	watchedAt := cutoff.Add(-time.Hour)
+	if err := database.SaveBackupReconciliation(context.Background(), BackupReconciliation{
+		ChannelYouTubeID: "UC123", NotificationCutoff: cutoff,
+		SeenVideos: []BackupSeenVideo{{YouTubeID: "seen", WatchedAt: watchedAt}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	video := Video{
+		YouTubeID: "seen", ChannelYouTubeID: "UC123", Title: "Seen",
+		URL: "https://youtube.com/watch?v=seen", PublishedAt: cutoff.Add(time.Hour),
+	}
+	result, err := database.SaveSyncWithResult(context.Background(), ChannelSync{
+		Channel: Channel{YouTubeID: "UC123", SourceURL: "https://youtube.com/@example", Title: "Example"},
+		Videos:  []Video{video}, FeedVideoIDs: []string{"seen"},
+		NotificationEvents: map[string]NotificationEvent{"seen": notificationEvent(video)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.InsertedVideos) != 1 || len(result.NotificationVideos) != 0 {
+		t.Fatalf("sync result = %#v", result)
+	}
+	var unseen int
+	var storedWatchedAt string
+	if err := database.db.QueryRow(
+		`SELECT unseen, watched_at FROM videos WHERE youtube_id = 'seen'`,
+	).Scan(&unseen, &storedWatchedAt); err != nil {
+		t.Fatal(err)
+	}
+	if unseen != 0 || storedWatchedAt != formatTime(watchedAt) {
+		t.Fatalf("seen video state = unseen %d, watched at %q", unseen, storedWatchedAt)
+	}
+	assertOutboxEmpty(t, database)
+	assertReconciliationMissing(t, database, "UC123")
+}
+
+func TestSaveSyncUsesBackupCutoffForNotifications(t *testing.T) {
+	database := openStore(t, filepath.Join(t.TempDir(), "tuby.sqlite"))
+	t.Cleanup(func() { closeStore(t, database) })
+	saveReconciliationChannel(t, database)
+	cutoff := time.Date(2026, time.November, 27, 8, 30, 0, 0, time.UTC)
+	if err := database.SaveBackupReconciliation(context.Background(), BackupReconciliation{
+		ChannelYouTubeID: "UC123", NotificationCutoff: cutoff, SeenVideos: []BackupSeenVideo{},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	oldVideo := Video{
+		YouTubeID: "old", ChannelYouTubeID: "UC123", Title: "Old",
+		URL: "https://youtube.com/watch?v=old", PublishedAt: cutoff,
+	}
+	newVideo := Video{
+		YouTubeID: "new", ChannelYouTubeID: "UC123", Title: "New",
+		URL: "https://youtube.com/watch?v=new", PublishedAt: cutoff.Add(time.Minute),
+	}
+	result, err := database.SaveSyncWithResult(context.Background(), ChannelSync{
+		Channel: Channel{YouTubeID: "UC123", SourceURL: "https://youtube.com/@example", Title: "Example"},
+		Videos:  []Video{oldVideo, newVideo}, FeedVideoIDs: []string{"old", "new"},
+		NotificationEvents: map[string]NotificationEvent{
+			"old": notificationEvent(oldVideo), "new": notificationEvent(newVideo),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.NotificationVideos) != 1 || result.NotificationVideos[0].YouTubeID != "new" {
+		t.Fatalf("notification videos = %#v, want new", result.NotificationVideos)
+	}
+	entries, err := database.PendingNotifications(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].VideoYouTubeID != "new" {
+		t.Fatalf("outbox entries = %#v, want new", entries)
+	}
+}
+
+func TestSaveSyncKeepsReconciliationForEmptyFeed(t *testing.T) {
+	database := openStore(t, filepath.Join(t.TempDir(), "tuby.sqlite"))
+	t.Cleanup(func() { closeStore(t, database) })
+	saveReconciliationChannel(t, database)
+	if err := database.SaveBackupReconciliation(context.Background(), BackupReconciliation{
+		ChannelYouTubeID: "UC123", NotificationCutoff: time.Now().UTC(), SeenVideos: []BackupSeenVideo{},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SaveSync(context.Background(), ChannelSync{
+		Channel:      Channel{YouTubeID: "UC123", SourceURL: "https://youtube.com/@example", Title: "Example"},
+		FeedVideoIDs: []string{},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := database.BackupReconciliation(context.Background(), "UC123"); err != nil || value == nil {
+		t.Fatalf("backup reconciliation after empty feed = %#v, %v", value, err)
+	}
+}
+
+func TestSaveSyncCompletesReconciliationFromRawFilteredFeed(t *testing.T) {
+	database := openStore(t, filepath.Join(t.TempDir(), "tuby.sqlite"))
+	t.Cleanup(func() { closeStore(t, database) })
+	saveReconciliationChannel(t, database)
+	if err := database.SaveBackupReconciliation(context.Background(), BackupReconciliation{
+		ChannelYouTubeID: "UC123", NotificationCutoff: time.Now().UTC(),
+		SeenVideos: []BackupSeenVideo{{YouTubeID: "filtered-short", WatchedAt: time.Now().UTC()}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SaveSync(context.Background(), ChannelSync{
+		Channel:      Channel{YouTubeID: "UC123", SourceURL: "https://youtube.com/@example", Title: "Example"},
+		FeedVideoIDs: []string{"filtered-short"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertVideoMissing(t, database, "filtered-short")
+	assertReconciliationMissing(t, database, "UC123")
+}
+
+func notificationEvent(video Video) NotificationEvent {
+	return NotificationEvent{
+		VideoYouTubeID: video.YouTubeID, ChannelYouTubeID: video.ChannelYouTubeID,
+		ChannelTitle: "Example", VideoTitle: video.Title, Level: NotificationMedium,
+		Variant: NotificationVariantVideo,
+	}
+}
+
+func assertOutboxEmpty(t *testing.T, database *Store) {
+	t.Helper()
+	entries, err := database.PendingNotifications(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("outbox entries = %#v, want none", entries)
+	}
+}
+
+func assertReconciliationMissing(t *testing.T, database *Store, channelID string) {
+	t.Helper()
+	value, err := database.BackupReconciliation(context.Background(), channelID)
+	if err != nil || value != nil {
+		t.Fatalf("backup reconciliation = %#v, %v, want missing", value, err)
+	}
+}
+
 func TestRecordSyncFailurePreservesVideos(t *testing.T) {
 	database := openStore(t, filepath.Join(t.TempDir(), "tuby.sqlite"))
 	t.Cleanup(func() { closeStore(t, database) })

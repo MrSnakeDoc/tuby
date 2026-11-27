@@ -141,6 +141,23 @@ func TestNotificationOutboxMigrationStartsEmpty(t *testing.T) {
 	}
 }
 
+func TestBackupReconciliationMigrationStartsEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tuby.sqlite")
+	database := openLegacyDatabase(t, path, 8)
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store := openStore(t, path)
+	t.Cleanup(func() { closeStore(t, store) })
+	values, err := store.BackupReconciliations(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(values) != 0 {
+		t.Fatalf("backup reconciliations = %#v, want none", values)
+	}
+}
+
 func openLegacyDatabase(t *testing.T, path string, lastVersion int) *sql.DB {
 	t.Helper()
 	database, err := sql.Open("sqlite", path)
