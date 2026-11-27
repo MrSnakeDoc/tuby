@@ -39,18 +39,23 @@
     if (backup.version !== 1) throw new Error(`Unsupported backup version: ${String(backup.version ?? 'missing')}.`);
     if (!Array.isArray(backup.categories)) throw new Error('Invalid backup: categories are missing.');
     if (!Array.isArray(backup.preserved_videos)) throw new Error('Invalid backup: preserved videos are missing.');
-    if (!Array.isArray(backup.seen_video_ids)) throw new Error('Invalid backup: seen video markers are missing.');
+    if (!Array.isArray(backup.reconciliation)) throw new Error('Invalid backup: reconciliation state is missing.');
     if (!backup.categories.every(category => category && typeof category.name === 'string' && Array.isArray(category.channels))) {
       throw new Error('Invalid backup: a category or its channels are malformed.');
+    }
+    if (!backup.reconciliation.every(value => value && typeof value.channel_youtube_id === 'string' &&
+      Array.isArray(value.seen_videos))) {
+      throw new Error('Invalid backup: a reconciliation entry is malformed.');
     }
   };
 
   const renderSummary = backup => {
     const channelCount = backup.categories.reduce((total, category) => total + category.channels.length, 0);
+    const seenCount = backup.reconciliation.reduce((total, value) => total + value.seen_videos.length, 0);
     setText('[data-backup-categories]', backup.categories.length);
     setText('[data-backup-channels]', channelCount);
     setText('[data-backup-videos]', backup.preserved_videos.length);
-    setText('[data-backup-seen]', backup.seen_video_ids.length);
+    setText('[data-backup-seen]', seenCount);
     setText('[data-backup-date]', formatDate(backup.exported_at));
     summary.hidden = false;
   };
