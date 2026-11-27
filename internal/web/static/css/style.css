@@ -880,6 +880,158 @@ select:focus-visible,
 .shortcuts-dialog {
   width: min(520px, calc(100% - 32px));
 }
+.backup-dialog {
+  width: min(790px, calc(100% - 32px));
+}
+.backup-dialog .dialog-heading {
+  margin-bottom: 12px;
+}
+.backup-intro {
+  max-width: 610px;
+  margin: 0 0 27px;
+  color: #92919e;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.backup-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.backup-option {
+  display: flex;
+  min-height: 315px;
+  flex-direction: column;
+  gap: 18px;
+  padding: 21px;
+  border: 1px solid #34343f;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #20212a, #171820);
+}
+.backup-option-number {
+  color: #7b718b;
+  font: 800 10px "Manrope", sans-serif;
+  letter-spacing: 1.7px;
+}
+.backup-option h3 {
+  margin: 0 0 9px;
+  font: 800 17px "Manrope", sans-serif;
+  letter-spacing: -0.35px;
+}
+.backup-option p {
+  margin: 0;
+  color: #9694a1;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.backup-option > .primary-button,
+.backup-file-picker {
+  margin-top: auto;
+}
+.backup-preview-note {
+  color: #6f6e7a !important;
+  font-size: 10px !important;
+}
+.backup-file-picker {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 49px;
+  margin-bottom: 0 !important;
+  padding: 8px 9px 8px 14px;
+  overflow: hidden;
+  border: 1px dashed #595464;
+  border-radius: 11px;
+  background: #111219;
+  color: #c5c2cb;
+  cursor: pointer;
+  font-size: 12px !important;
+}
+.backup-file-picker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backup-file-picker strong {
+  flex: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #302a39;
+  color: #d3c0ff;
+  font-size: 11px;
+}
+.backup-file-picker:hover {
+  border-color: #8f7ca8;
+}
+.backup-error {
+  margin-top: -8px;
+}
+.backup-summary {
+  display: grid;
+  gap: 17px;
+  padding-top: 2px;
+}
+.backup-summary[hidden] {
+  display: none;
+}
+.backup-summary-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.backup-summary-heading div {
+  display: grid;
+  gap: 4px;
+}
+.backup-summary-heading span {
+  color: #9f8cc2;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+.backup-summary-heading strong {
+  color: #e5e2e9;
+  font-size: 12px;
+}
+.backup-summary dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+}
+.backup-summary dl div {
+  min-width: 0;
+  padding: 10px 5px;
+  border-radius: 9px;
+  background: #111219;
+  text-align: center;
+}
+.backup-summary dt {
+  color: #f2eff7;
+  font: 800 15px "Manrope", sans-serif;
+}
+.backup-summary dd {
+  overflow: hidden;
+  margin: 3px 0 0;
+  color: #777582;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+}
+.backup-summary > p {
+  padding: 11px 12px;
+  border-left: 2px solid #d3c0ff;
+  background: #292430;
+  color: #aaa6b1;
+}
+.backup-summary > p strong {
+  color: #f1edf6;
+}
+.backup-replace {
+  margin-top: 0 !important;
+}
 .shortcuts-dialog .dialog-heading {
   margin-bottom: 22px;
 }
@@ -1219,6 +1371,15 @@ select:focus-visible,
   }
   .top-caption {
     display: none;
+  }
+  .backup-dialog {
+    padding: 22px 18px;
+  }
+  .backup-options {
+    grid-template-columns: 1fr;
+  }
+  .backup-option {
+    min-height: 285px;
   }
   .page {
     padding-top: 40px;
