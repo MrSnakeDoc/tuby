@@ -47,12 +47,17 @@ func (h *handler) stream(writer http.ResponseWriter, request *http.Request) {
 			}
 			flusher.Flush()
 		case <-heartbeat.C:
-			if _, err := fmt.Fprint(writer, ": heartbeat\n\n"); err != nil {
+			if err := writeHeartbeat(writer); err != nil {
 				return
 			}
 			flusher.Flush()
 		}
 	}
+}
+
+func writeHeartbeat(writer http.ResponseWriter) error {
+	_, err := fmt.Fprint(writer, "event: heartbeat\ndata: {}\n\n")
+	return err
 }
 
 func writeUpdate(writer http.ResponseWriter, update domainevents.Update) error {

@@ -47,6 +47,16 @@ func TestWriteUpdateIncludesBrowserNotifications(t *testing.T) {
 	}
 }
 
+func TestWriteHeartbeatProducesObservableEvent(t *testing.T) {
+	response := httptest.NewRecorder()
+	if err := writeHeartbeat(response); err != nil {
+		t.Fatal(err)
+	}
+	if body := response.Body.String(); body != "event: heartbeat\ndata: {}\n\n" {
+		t.Fatalf("heartbeat = %q", body)
+	}
+}
+
 func TestStreamStopsWhenUpdateHubCloses(t *testing.T) {
 	hub := domainevents.New("v2-test")
 	response := newShutdownRecorder()

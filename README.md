@@ -145,7 +145,7 @@ YouTube RSS exposes only a recent window, not a channel's complete history. Tuby
 
 ## Browser behavior
 
-Tuby uses HTMX for navigation and mutations. A long-lived `GET /api/events` SSE connection updates every open client after changes. The stream sends a heartbeat every 25 seconds; reverse proxies must allow long-lived responses and disable buffering for that route. Tuby also sends `X-Accel-Buffering: no`.
+Tuby uses HTMX for navigation and mutations. A long-lived `GET /api/events` SSE connection updates every open client after changes. The stream sends an observable heartbeat every 25 seconds; clients reconnect and reload their current view after foregrounding, connectivity recovery, or a stale heartbeat. Reverse proxies must allow long-lived responses and disable buffering for that route. Tuby also sends `X-Accel-Buffering: no`.
 
 Each HTML document and SSE payload carries a build identifier. If an old browser tab sees a different server build, it performs a full reload before applying an incompatible partial update.
 
