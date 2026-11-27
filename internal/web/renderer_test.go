@@ -1,6 +1,25 @@
 package web
 
-import "testing"
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestEmptyLibraryDisablesBackupDownload(t *testing.T) {
+	renderer, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	if err := renderer.RenderHome(response, HomeData{}); err != nil {
+		t.Fatal(err)
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, `aria-disabled="true"`) || strings.Contains(body, `href="/api/backup/export"`) {
+		t.Fatal("empty library should render a disabled backup download")
+	}
+}
 
 func TestCompactCountCapsThreeDigitValues(t *testing.T) {
 	tests := []struct {

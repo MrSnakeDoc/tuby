@@ -24,6 +24,7 @@ The application is a single Go binary with embedded server-rendered HTML, HTMX, 
 - Reload stale browser clients automatically after a new Tuby build is deployed.
 - Show browser notifications for eligible new videos while Tuby and its SSE connection are active.
 - Optionally notify Navire when eligible videos are discovered, with a priority configured per channel.
+- Export and atomically restore a portable JSON backup without contacting YouTube.
 - Run as a non-root, multi-architecture container with persistent SQLite storage.
 
 ## Quick start
@@ -171,6 +172,30 @@ Channel search, category collapse state, drag-and-drop interactions and thumbnai
 
 Two-key sequences expire after one second and are ignored while typing or while a dialog is open.
 
+## Backup and restore
+
+Open the data and backup dialog from the gear button in the top-right corner. `Download backup` creates a portable, versioned JSON file. The button is disabled when the library contains only the default `Uncategorized` category because there is no meaningful state to preserve.
+
+A backup contains:
+
+- categories, channel membership and their display order;
+- channel URLs, titles, artwork, Long/Shorts filters and notification settings;
+- full metadata for videos currently in Missed or Watch later;
+- compact watched-video markers needed to preserve seen state when those videos return in RSS;
+- pending post-restore reconciliation state and its notification cutoff.
+
+It deliberately excludes reconstructible operational data such as RSS validators, retry/backoff state, the Navire outbox, environment configuration and secrets.
+
+To restore, choose the JSON file in the same dialog, review its summary and confirm `Replace library`. Import replaces the complete current library in one SQLite transaction. Invalid, unsupported or oversized files are rejected before replacement; any database error rolls the entire operation back. Import is local and does not contact YouTube, so it remains usable while RSS is unavailable. Other connected browsers reload automatically after a successful restore.
+
+The next successful complete RSS synchronization reconciles restored watched markers with YouTube's current feed. Restored Missed and Watch later videos remain available even when they have left the recent RSS window. Videos published at or before the backup cutoff never generate historical notifications after restore; genuinely newer publications remain eligible.
+
+### Recovering from an unreadable SQLite database
+
+If SQLite corruption prevents Tuby from starting, stop Tuby before modifying its storage. Preserve `data/tuby.sqlite` and any adjacent `data/tuby.sqlite-wal` and `data/tuby.sqlite-shm` files together for later investigation, then move them out of `data/`. Start Tuby again so it creates a fresh database, open the data and backup dialog, and import the latest JSON backup.
+
+Do not overwrite or delete the damaged files until the restored instance has been verified. The JSON backup is the portable recovery path; a raw SQLite copy is useful only when the database and its WAL state were captured consistently.
+
 ## Data and operations
 
 - SQLite database: `data/tuby.sqlite`
@@ -179,7 +204,7 @@ Two-key sequences expire after one second and are ignored while typing or while 
 - Live-update endpoint: `GET /api/events`
 - Graceful shutdown: `SIGINT` or `SIGTERM` stops HTTP, SSE, the scheduler and the notification worker
 
-Back up the database and its WAL files consistently, or stop Tuby before copying `data/`. Schema migrations run automatically and incrementally at startup; the application never recreates an existing database.
+For raw filesystem backups, copy the database and its WAL files consistently, or stop Tuby before copying `data/`. Prefer the portable JSON export for normal recovery and migration between instances. Schema migrations run automatically and incrementally at startup; the application never recreates an existing database.
 
 Tuby has no authentication and is designed as one application instance with one shared library. Keep it on a trusted network or behind an authenticated reverse proxy.
 

@@ -141,7 +141,9 @@
           <h3>Export backup</h3>
           <p>Download your channels, categories, ordering, Missed and Watch later videos as a portable JSON file.</p>
         </div>
-        <a class="primary-button" href="/api/backup/export">Download backup <span>↓</span></a>
+        <a class="primary-button{{if not .BackupAvailable}} is-disabled{{end}}"
+          {{if .BackupAvailable}}href="/api/backup/export"{{else}}aria-disabled="true" tabindex="-1"
+          title="Add a channel or category before exporting"{{end}}>Download backup <span>↓</span></a>
       </section>
       <section class="backup-option backup-import">
         <span class="backup-option-number">02</span>

@@ -36,6 +36,19 @@ func TestCategoryGroupsPreserveCategoryAndChannelOrder(t *testing.T) {
 	}
 }
 
+func TestBackupAvailableRequiresMeaningfulLibraryState(t *testing.T) {
+	defaultCategory := store.Category{ID: store.DefaultCategoryID, Name: "Uncategorized", IsDefault: true}
+	if backupAvailable([]store.Category{defaultCategory}, nil) {
+		t.Fatal("default category alone should not enable backup export")
+	}
+	if !backupAvailable([]store.Category{defaultCategory, {ID: 2, Name: "Tech"}}, nil) {
+		t.Fatal("custom category should enable backup export")
+	}
+	if !backupAvailable([]store.Category{defaultCategory}, []web.ChannelCard{{ID: "UC123"}}) {
+		t.Fatal("channel should enable backup export")
+	}
+}
+
 func TestHomeRendersCategoryGroupsAndNotificationControls(t *testing.T) {
 	database, err := store.Open(filepath.Join(t.TempDir(), "tuby.sqlite"))
 	if err != nil {
@@ -70,6 +83,9 @@ func TestHomeRendersCategoryGroupsAndNotificationControls(t *testing.T) {
 	body := response.Body.String()
 	if !strings.Contains(body, "data-notification-picker") || !strings.Contains(body, "notification-settings.js") {
 		t.Fatal("notification controls are not rendered for browser notifications")
+	}
+	if !strings.Contains(body, `href="/api/backup/export"`) || strings.Contains(body, `aria-disabled="true"`) {
+		t.Fatal("backup export should be enabled for a non-empty library")
 	}
 	for _, expected := range []string{
 		`class="category-list"`, `data-category-id="1"`, `data-category-id="2"`,

@@ -59,6 +59,7 @@ func (h *handler) pageData(request *http.Request) (web.HomeData, error) {
 		return data, err
 	}
 	data.Categories = categoryGroups(categories, data.Channels)
+	data.BackupAvailable = backupAvailable(categories, data.Channels)
 	for _, channel := range summaries {
 		data.MissedCount += channel.UnseenCount
 	}
@@ -94,6 +95,18 @@ func (h *handler) pageData(request *http.Request) (web.HomeData, error) {
 	default:
 		return data, store.ErrChannelNotFound
 	}
+}
+
+func backupAvailable(categories []store.Category, channels []web.ChannelCard) bool {
+	if len(channels) > 0 {
+		return true
+	}
+	for _, category := range categories {
+		if !category.IsDefault {
+			return true
+		}
+	}
+	return false
 }
 
 func channelCards(summaries []store.ChannelSummary, buildID string) []web.ChannelCard {

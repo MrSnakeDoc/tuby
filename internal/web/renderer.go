@@ -29,6 +29,7 @@ type HomeData struct {
 	MissedCount          int
 	WatchLaterCount      int
 	NotificationsEnabled bool
+	BackupAvailable      bool
 	Now                  time.Time
 }
 
