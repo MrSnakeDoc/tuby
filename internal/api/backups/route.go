@@ -7,7 +7,7 @@ import (
 )
 
 func Register(router chi.Router, dependencies deps.Deps) {
-	handler := &handler{backups: dependencies.Backups}
+	handler := &handler{backups: dependencies.Backups, updates: dependencies.Updates}
 	router.Get("/api/backup/export", handler.export)
 	router.Post("/api/backup/import", handler.importBackup)
 }

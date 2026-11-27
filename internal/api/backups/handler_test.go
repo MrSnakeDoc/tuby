@@ -13,6 +13,7 @@ import (
 
 	"github.com/MrSnakeDoc/tuby/internal/api/deps"
 	"github.com/MrSnakeDoc/tuby/internal/backup"
+	"github.com/MrSnakeDoc/tuby/internal/events"
 )
 
 func TestExportDownloadsTimestampedJSON(t *testing.T) {
@@ -52,14 +53,25 @@ func TestImportReturnsValidatedSummary(t *testing.T) {
 	backups := &stubBackups{importResult: backup.ImportResult{
 		Categories: 2, Channels: 4, PreservedVideos: 3, SeenVideos: 7,
 	}}
+	updates := events.New("test-build")
+	subscriber, unsubscribe := updates.Subscribe()
+	defer unsubscribe()
 	router := chi.NewRouter()
-	Register(router, deps.Deps{Backups: backups})
+	Register(router, deps.Deps{Backups: backups, Updates: updates})
 	request := httptest.NewRequest(http.MethodPost, "/api/backup/import", strings.NewReader(`{"version":1}`))
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"channels":4`) ||
 		string(backups.imported) != `{"version":1}` {
 		t.Fatalf("status = %d, body = %q, imported = %q", response.Code, response.Body.String(), backups.imported)
+	}
+	select {
+	case update := <-subscriber:
+		if update.Reason != "backup.imported" || len(update.Scopes) != len(events.AllScopes()) {
+			t.Fatalf("update = %#v", update)
+		}
+	default:
+		t.Fatal("successful import did not publish an update")
 	}
 }
 
@@ -82,13 +94,21 @@ func TestImportReturnsValidationAndSizeErrors(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			updates := events.New("test-build")
+			subscriber, unsubscribe := updates.Subscribe()
+			defer unsubscribe()
 			router := chi.NewRouter()
-			Register(router, deps.Deps{Backups: test.backups})
+			Register(router, deps.Deps{Backups: test.backups, Updates: updates})
 			request := httptest.NewRequest(http.MethodPost, "/api/backup/import", strings.NewReader(test.body))
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, request)
 			if response.Code != test.status || !strings.Contains(response.Body.String(), test.message) {
 				t.Fatalf("status = %d, body = %q", response.Code, response.Body.String())
+			}
+			select {
+			case update := <-subscriber:
+				t.Fatalf("failed import published update %#v", update)
+			default:
 			}
 		})
 	}

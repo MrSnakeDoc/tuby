@@ -75,6 +75,10 @@
     if (update.reason === 'channel.deleted') {
       update.channel_ids?.forEach(channelID => deletedChannels.add(channelID));
     }
+    if (update.reason === 'backup.imported') {
+      if (!document.querySelector('#backup-dialog[data-importing="true"]')) reloadPage();
+      return;
+    }
     document.dispatchEvent(new CustomEvent('tuby:sse-update', {detail: update}));
     scheduleRefresh();
   };

@@ -6,12 +6,13 @@
   const fileLabel = dialog.querySelector('[data-backup-file-label]');
   const summary = dialog.querySelector('[data-backup-summary]');
   const error = dialog.querySelector('[data-backup-error]');
+  const replaceButton = dialog.querySelector('[data-backup-replace]');
+  const replaceLabel = dialog.querySelector('[data-backup-replace-label]');
+  const closeButton = dialog.querySelector('[data-backup-close]');
 
   document.querySelector('[data-backup-settings-open]')?.addEventListener('click', () => dialog.showModal());
   dialog.querySelector('[data-backup-close]')?.addEventListener('click', () => dialog.close());
-  dialog.querySelector('[data-backup-replace]')?.addEventListener('click', () => {
-    window.tubyShowSuccess?.('Import preview complete. No library data was changed.');
-  });
+  replaceButton?.addEventListener('click', () => importBackup());
   fileInput?.addEventListener('change', () => inspectFile(fileInput.files?.[0]));
   dialog.addEventListener('close', () => resetFile());
 
@@ -27,6 +28,37 @@
       renderSummary(backup);
     } catch (reason) {
       showError(reason instanceof Error ? reason.message : 'This file is not a valid Tuby backup.');
+    }
+  };
+
+  const importBackup = async () => {
+    const file = fileInput?.files?.[0];
+    if (!file || dialog.dataset.busy === 'true') return;
+    const confirmed = await window.tubyConfirm?.(
+      'This will completely replace your current channels, categories and video states. This action cannot be undone.',
+      'Replace library',
+    );
+    if (!confirmed) return;
+    resetMessage();
+    setBusy(true);
+    try {
+      const response = await fetch('/api/backup/import', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', ...window.tubyBuildHeaders?.()},
+        body: file,
+      });
+      window.tubyReloadIfStale?.(response);
+      if (!response.ok) {
+        showError(await window.tubyFetchErrorMessage?.(response, 'Tuby could not restore this backup.') ??
+          'Tuby could not restore this backup.');
+        return;
+      }
+      window.tubyQueueSuccess?.('Backup restored successfully.');
+      window.location.reload();
+    } catch {
+      showError('Tuby could not reach the server. Your current library was not changed.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -83,5 +115,15 @@
     fileLabel.textContent = 'Choose a backup file';
     summary.hidden = true;
     resetMessage();
+  };
+
+  const setBusy = busy => {
+    dialog.dataset.busy = String(busy);
+    dialog.dataset.importing = String(busy);
+    dialog.setAttribute('aria-busy', String(busy));
+    replaceButton.disabled = busy;
+    closeButton.disabled = busy;
+    fileInput.disabled = busy;
+    replaceLabel.textContent = busy ? 'Restoring…' : 'Replace library';
   };
 })();

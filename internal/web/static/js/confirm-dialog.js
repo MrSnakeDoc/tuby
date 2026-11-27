@@ -8,10 +8,16 @@
     if (!event.target.hasAttribute('hx-confirm')) return;
     event.preventDefault();
     pending = {element: event.target, issueRequest: event.detail.issueRequest};
-    dialog.querySelector('.confirm-message').textContent = event.detail.question;
-    showError('');
-    setBusy(false);
-    dialog.showModal();
+    openDialog(event.detail.question, 'Confirm');
+  });
+
+  window.tubyConfirm = (message, confirmLabel = 'Confirm') => new Promise(resolve => {
+    if (pending) {
+      resolve(false);
+      return;
+    }
+    pending = {manual: true, resolve};
+    openDialog(message, confirmLabel);
   });
 
   document.addEventListener('htmx:afterRequest', event => {
@@ -29,19 +35,30 @@
   });
 
   cancel.addEventListener('click', () => {
+    resolveManual(false);
     pending = undefined;
     dialog.close();
   });
 
   confirm.addEventListener('click', () => {
     if (!pending || dialog.dataset.busy === 'true') return;
+    if (pending.manual) {
+      const resolve = pending.resolve;
+      pending = undefined;
+      dialog.close();
+      resolve(true);
+      return;
+    }
     showError('');
     setBusy(true);
     pending.issueRequest(true);
   });
 
   dialog.addEventListener('close', () => {
-    if (dialog.dataset.busy !== 'true') pending = undefined;
+    if (dialog.dataset.busy !== 'true') {
+      resolveManual(false);
+      pending = undefined;
+    }
     showError('');
   });
 
@@ -60,6 +77,18 @@
     const error = dialog.querySelector('[data-confirm-error]');
     error.textContent = message;
     error.hidden = message === '';
+  }
+
+  function openDialog(message, confirmLabel) {
+    dialog.querySelector('.confirm-message').textContent = message;
+    confirm.textContent = confirmLabel;
+    showError('');
+    setBusy(false);
+    dialog.showModal();
+  }
+
+  function resolveManual(value) {
+    if (pending?.manual) pending.resolve(value);
   }
 
   function createDialog() {

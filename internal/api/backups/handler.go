@@ -9,9 +9,13 @@ import (
 	"github.com/MrSnakeDoc/tuby/internal/api/deps"
 	"github.com/MrSnakeDoc/tuby/internal/api/respond"
 	"github.com/MrSnakeDoc/tuby/internal/backup"
+	"github.com/MrSnakeDoc/tuby/internal/events"
 )
 
-type handler struct{ backups deps.Backups }
+type handler struct {
+	backups deps.Backups
+	updates *events.Hub
+}
 
 const maximumImportSize = 25 << 20
 
@@ -59,6 +63,9 @@ func (h *handler) importBackup(writer http.ResponseWriter, request *http.Request
 		}
 		respond.Error(writer, http.StatusInternalServerError, "Tuby could not restore this backup.")
 		return
+	}
+	if h.updates != nil {
+		h.updates.Publish(events.Update{Reason: "backup.imported", Scopes: events.AllScopes()})
 	}
 	respond.JSON(writer, http.StatusOK, result)
 }
