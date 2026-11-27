@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/MrSnakeDoc/tuby/internal/backup"
 	"github.com/MrSnakeDoc/tuby/internal/events"
 	"github.com/MrSnakeDoc/tuby/internal/store"
 	"github.com/MrSnakeDoc/tuby/internal/subscription"
@@ -23,11 +24,16 @@ type VideoDurations interface {
 	Fetch(context.Context, string) error
 }
 
+type Backups interface {
+	Export(context.Context) (backup.Export, error)
+}
+
 type Deps struct {
 	Templates            *web.Renderer
 	Store                *store.Store
 	Subscriptions        Subscriptions
 	VideoDurations       VideoDurations
+	Backups              Backups
 	Updates              *events.Hub
 	NotificationsEnabled bool
 	StartTime            time.Time

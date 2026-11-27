@@ -65,3 +65,14 @@ type BackupSeenVideo struct {
 	YouTubeID string
 	WatchedAt time.Time
 }
+
+type BackupSnapshot struct {
+	Categories      []BackupCategory
+	PreservedVideos []Video
+	Reconciliations []BackupReconciliation
+}
+
+type BackupCategory struct {
+	Category Category
+	Channels []Channel
+}

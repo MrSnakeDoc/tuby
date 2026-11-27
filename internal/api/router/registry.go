@@ -3,6 +3,7 @@ package router
 import (
 	"github.com/go-chi/chi/v5"
 
+	"github.com/MrSnakeDoc/tuby/internal/api/backups"
 	"github.com/MrSnakeDoc/tuby/internal/api/categories"
 	"github.com/MrSnakeDoc/tuby/internal/api/channels"
 	"github.com/MrSnakeDoc/tuby/internal/api/deps"
@@ -13,6 +14,7 @@ import (
 )
 
 func RegisterRoutes(router chi.Router, dependencies deps.Deps) {
+	Register(router, dependencies, backups.Register)
 	Register(router, dependencies, channels.Register)
 	Register(router, dependencies, categories.Register)
 	Register(router, dependencies, apievents.Register)

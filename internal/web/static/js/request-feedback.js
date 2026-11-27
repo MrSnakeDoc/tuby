@@ -92,8 +92,14 @@
     const container = document.createElement('div');
     container.id = 'feedback-toasts';
     container.className = 'feedback-toasts';
+    container.setAttribute('popover', 'manual');
     container.setAttribute('aria-label', 'Notifications');
     document.body.append(container);
+    try {
+      container.showPopover?.();
+    } catch {
+      // A regular fixed container remains a safe fallback without popover support.
+    }
     return container;
   };
 

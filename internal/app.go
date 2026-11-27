@@ -14,6 +14,7 @@ import (
 
 	"github.com/MrSnakeDoc/tuby/internal/api"
 	"github.com/MrSnakeDoc/tuby/internal/api/deps"
+	"github.com/MrSnakeDoc/tuby/internal/backup"
 	"github.com/MrSnakeDoc/tuby/internal/config"
 	"github.com/MrSnakeDoc/tuby/internal/events"
 	"github.com/MrSnakeDoc/tuby/internal/logger"
@@ -81,6 +82,7 @@ func New() (*App, error) {
 	dependencies := deps.Deps{
 		Templates:            templates,
 		Store:                database,
+		Backups:              backup.New(database),
 		Subscriptions:        subscriptions,
 		VideoDurations:       videoDurations,
 		Updates:              updates,

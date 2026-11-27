@@ -929,10 +929,6 @@ select:focus-visible,
 .backup-file-picker {
   margin-top: auto;
 }
-.backup-preview-note {
-  color: #6f6e7a !important;
-  font-size: 10px !important;
-}
 .backup-file-picker {
   display: flex !important;
   align-items: center;
@@ -1177,13 +1173,21 @@ select:focus-visible,
 }
 .feedback-toasts {
   position: fixed;
+  top: auto;
   right: 22px;
   bottom: 92px;
+  left: auto;
   z-index: 1000;
   display: flex;
   flex-direction: column;
   gap: 10px;
   width: min(420px, calc(100% - 32px));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: inherit;
   pointer-events: none;
 }
 .feedback-toast {

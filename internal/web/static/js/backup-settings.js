@@ -9,9 +9,6 @@
 
   document.querySelector('[data-backup-settings-open]')?.addEventListener('click', () => dialog.showModal());
   dialog.querySelector('[data-backup-close]')?.addEventListener('click', () => dialog.close());
-  dialog.querySelector('[data-backup-export]')?.addEventListener('click', () => {
-    window.tubyShowSuccess?.('Export preview ready. The server download will be connected next.');
-  });
   dialog.querySelector('[data-backup-replace]')?.addEventListener('click', () => {
     window.tubyShowSuccess?.('Import preview complete. No library data was changed.');
   });
