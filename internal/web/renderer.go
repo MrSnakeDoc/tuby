@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-//go:embed templates/*.html static/css/*.css static/img/*.svg static/js/*.js
+//go:embed templates/*.html static/css/*.css static/img/*.svg static/img/*.png static/js/*.js
 var assets embed.FS
 
 type Renderer struct {

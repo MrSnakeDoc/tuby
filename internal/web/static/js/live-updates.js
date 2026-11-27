@@ -101,7 +101,7 @@
 
   const refresh = async () => {
     if (!pending || refreshing || document.hidden || document.querySelector('.is-reordering') ||
-      document.querySelector('dialog[open]')) return;
+      document.querySelector('dialog[open]') || document.querySelector('[data-page="chicken-castro"]')) return;
     pending = false;
     refreshing = true;
     const search = document.querySelector('#channel-search')?.value ?? '';

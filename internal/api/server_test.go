@@ -110,13 +110,25 @@ func TestKeyboardShortcutAssetExposesConfiguredSequences(t *testing.T) {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
 	}
 	body := response.Body.String()
-	for _, sequence := range []string{"'gh'", "'gm'", "'gw'", "'ac'", "'ag'", "'ca'", "'ea'"} {
+	for _, sequence := range []string{"'gh'", "'gm'", "'gw'", "'gac'", "'ac'", "'ag'", "'ca'", "'ea'"} {
 		if !strings.Contains(body, sequence) {
 			t.Fatalf("keyboard shortcut asset does not contain %s", sequence)
 		}
 	}
 	if !strings.Contains(body, "event.key === '?'") {
 		t.Fatal("keyboard shortcut asset does not expose the help shortcut")
+	}
+}
+
+func TestChickenCastroAssetsAreEmbedded(t *testing.T) {
+	server := newServer()
+	for _, path := range []string{"/static/img/chicken-castro.png", "/static/img/tampon.svg"} {
+		request := httptest.NewRequest(http.MethodGet, path, http.NoBody)
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		if response.Code != http.StatusOK || response.Body.Len() == 0 {
+			t.Fatalf("GET %s: status = %d, size = %d", path, response.Code, response.Body.Len())
+		}
 	}
 }
 
