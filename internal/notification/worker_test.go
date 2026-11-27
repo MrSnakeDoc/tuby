@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MrSnakeDoc/tuby/internal/backup"
 	"github.com/MrSnakeDoc/tuby/internal/logger"
 	"github.com/MrSnakeDoc/tuby/internal/navire"
 	"github.com/MrSnakeDoc/tuby/internal/store"
@@ -63,6 +64,40 @@ func TestWorkerPreservesEntryWhenShutdownCancelsDelivery(t *testing.T) {
 	worker.processDue(ctx)
 	if len(outbox.entries) != 1 || outbox.entries[0].AttemptCount != 0 {
 		t.Fatalf("outbox after cancellation = %#v", outbox.entries)
+	}
+}
+
+func TestBackupRestoreWaitsForActiveNotificationDelivery(t *testing.T) {
+	now := time.Now().UTC()
+	outbox := &stubOutbox{entries: []store.OutboxNotification{outboxEntry(1, store.NotificationLow, now)}}
+	publisher := &blockingPublisher{started: make(chan struct{}), release: make(chan struct{})}
+	coordinator := backup.NewCoordinator()
+	worker := NewWorker(outbox, publisher, &stubLogger{}, Config{
+		MaxAttempts: 3, InitialWait: time.Second, MaxWait: time.Minute,
+	}, coordinator)
+	worker.now = func() time.Time { return now }
+	deliveryDone := make(chan bool, 1)
+	go func() { deliveryDone <- worker.processNext(context.Background()) }()
+	<-publisher.started
+	restoreStarted := make(chan struct{})
+	restoreDone := make(chan error, 1)
+	go func() {
+		restoreDone <- coordinator.Exclusive(func() error {
+			close(restoreStarted)
+			return nil
+		})
+	}()
+	select {
+	case <-restoreStarted:
+		t.Fatal("restore started while notification delivery was active")
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(publisher.release)
+	if !<-deliveryDone {
+		t.Fatal("notification worker did not complete delivery")
+	}
+	if err := <-restoreDone; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -131,6 +166,17 @@ func (s *stubOutbox) DeleteNotification(_ context.Context, id int64) error {
 type stubPublisher struct {
 	events []navire.Event
 	err    error
+}
+
+type blockingPublisher struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p *blockingPublisher) Publish(context.Context, navire.Event) error {
+	close(p.started)
+	<-p.release
+	return nil
 }
 
 func (p *stubPublisher) Publish(_ context.Context, event navire.Event) error {

@@ -35,6 +35,12 @@ type Service struct {
 	notifications NotificationConfig
 	selectMessage func([]string) string
 	locks         channelLocks
+	coordinator   mutationCoordinator
+}
+
+type mutationCoordinator interface {
+	Generation() uint64
+	BeginMutation(uint64) (func(), bool)
 }
 
 type publisher interface{ Publish(events.Update) }
@@ -110,7 +116,22 @@ func NewDefaultWithNotifications(
 	)
 }
 
+func NewDefaultWithNotificationsAndCoordinator(
+	database *store.Store,
+	log warningLogger,
+	notifications NotificationConfig,
+	coordinator mutationCoordinator,
+	publishers ...publisher,
+) *Service {
+	service := newService(
+		database, youtube.NewResolver(nil), youtube.NewFeedClient(nil), log, notifications, publishers...,
+	)
+	service.coordinator = coordinator
+	return service
+}
+
 func (s *Service) Add(ctx context.Context, input string, preferences ContentPreferences) (store.Channel, error) {
+	generation := s.coordinatorGeneration()
 	if err := validatePreferences(preferences); err != nil {
 		return store.Channel{}, err
 	}
@@ -140,6 +161,11 @@ func (s *Service) Add(ctx context.Context, input string, preferences ContentPref
 	if result.NotModified {
 		return store.Channel{}, fmt.Errorf("%w: initial channel feed must contain content", ErrChannelFeedUnavailable)
 	}
+	release, current := s.beginMutation(generation)
+	if !current {
+		return store.Channel{}, fmt.Errorf("channel addition was interrupted by a library restore")
+	}
+	defer release()
 	if err := s.saveFeed(ctx, reference.SourceURL, channelID, preferences, result, nil); err != nil {
 		return store.Channel{}, err
 	}
@@ -153,12 +179,18 @@ func (s *Service) Refresh(ctx context.Context, channelID string) error {
 }
 
 func (s *Service) refresh(ctx context.Context, channelID string) error {
+	generation := s.coordinatorGeneration()
 	channel, err := s.store.Channel(ctx, channelID)
 	if err != nil {
 		return err
 	}
 	options := youtube.FetchOptions{ETag: channel.FeedETag, LastModified: channel.FeedLastModified}
 	result, err := s.feeds.Fetch(ctx, channelID, options)
+	release, current := s.beginMutation(generation)
+	if !current {
+		return nil
+	}
+	defer release()
 	if err != nil {
 		return s.recordFailure(ctx, channel, err)
 	}
@@ -172,6 +204,20 @@ func (s *Service) refresh(ctx context.Context, channelID string) error {
 		return err
 	}
 	return nil
+}
+
+func (s *Service) coordinatorGeneration() uint64 {
+	if s.coordinator == nil {
+		return 0
+	}
+	return s.coordinator.Generation()
+}
+
+func (s *Service) beginMutation(generation uint64) (func(), bool) {
+	if s.coordinator == nil {
+		return func() {}, true
+	}
+	return s.coordinator.BeginMutation(generation)
 }
 
 func (s *Service) RefreshAll(ctx context.Context) (RefreshReport, error) {

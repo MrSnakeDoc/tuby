@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MrSnakeDoc/tuby/internal/backup"
 	"github.com/MrSnakeDoc/tuby/internal/events"
 	"github.com/MrSnakeDoc/tuby/internal/logger"
 	"github.com/MrSnakeDoc/tuby/internal/store"
@@ -460,6 +461,43 @@ func TestUpdateSettingsWaitsForConcurrentRefreshAndKeepsNewPreferences(t *testin
 	}
 	if len(videos) != 1 || !videos[0].IsShort {
 		t.Fatalf("videos after concurrent settings update = %#v", videos)
+	}
+}
+
+func TestLibraryRestoreInvalidatesFetchStartedBeforeRestore(t *testing.T) {
+	database := openTestStore(t)
+	ctx := context.Background()
+	initial := feedResult()
+	service := New(database, testResolver{}, &testFeedClient{result: initial})
+	if _, err := service.Add(ctx, initial.Feed.ChannelID, longOnly()); err != nil {
+		t.Fatal(err)
+	}
+	refresh := feedResult()
+	refresh.Feed.Videos = append(refresh.Feed.Videos,
+		testLongVideo("stale-result", "Stale result", time.Now().UTC()),
+	)
+	client := newBlockingFeedClient(refresh)
+	coordinator := backup.NewCoordinator()
+	service = New(database, testResolver{}, client)
+	service.coordinator = coordinator
+	refreshDone := make(chan error, 1)
+	go func() { refreshDone <- service.Refresh(ctx, initial.Feed.ChannelID) }()
+	<-client.started
+	if err := coordinator.Exclusive(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	close(client.release)
+	if err := <-refreshDone; err != nil {
+		t.Fatal(err)
+	}
+	videos, err := database.ChannelVideos(ctx, initial.Feed.ChannelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, video := range videos {
+		if video.YouTubeID == "stale-result" {
+			t.Fatal("fetch result from before restore was persisted")
+		}
 	}
 }
 

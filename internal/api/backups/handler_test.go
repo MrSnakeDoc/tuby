@@ -18,7 +18,7 @@ import (
 func TestExportDownloadsTimestampedJSON(t *testing.T) {
 	exportedAt := time.Date(2026, time.November, 27, 8, 30, 0, 0, time.UTC)
 	router := chi.NewRouter()
-	Register(router, deps.Deps{Backups: stubBackups{
+	Register(router, deps.Deps{Backups: &stubBackups{
 		result: backup.Export{Data: []byte("{\n  \"version\": 1\n}\n"), ExportedAt: exportedAt},
 	}})
 	request := httptest.NewRequest(http.MethodGet, "/api/backup/export", http.NoBody)
@@ -39,7 +39,7 @@ func TestExportDownloadsTimestampedJSON(t *testing.T) {
 
 func TestExportFailureDoesNotReturnPartialDownload(t *testing.T) {
 	router := chi.NewRouter()
-	Register(router, deps.Deps{Backups: stubBackups{err: errors.New("database unavailable")}})
+	Register(router, deps.Deps{Backups: &stubBackups{err: errors.New("database unavailable")}})
 	request := httptest.NewRequest(http.MethodGet, "/api/backup/export", http.NoBody)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
@@ -48,11 +48,64 @@ func TestExportFailureDoesNotReturnPartialDownload(t *testing.T) {
 	}
 }
 
-type stubBackups struct {
-	result backup.Export
-	err    error
+func TestImportReturnsValidatedSummary(t *testing.T) {
+	backups := &stubBackups{importResult: backup.ImportResult{
+		Categories: 2, Channels: 4, PreservedVideos: 3, SeenVideos: 7,
+	}}
+	router := chi.NewRouter()
+	Register(router, deps.Deps{Backups: backups})
+	request := httptest.NewRequest(http.MethodPost, "/api/backup/import", strings.NewReader(`{"version":1}`))
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"channels":4`) ||
+		string(backups.imported) != `{"version":1}` {
+		t.Fatalf("status = %d, body = %q, imported = %q", response.Code, response.Body.String(), backups.imported)
+	}
 }
 
-func (s stubBackups) Export(context.Context) (backup.Export, error) {
+func TestImportReturnsValidationAndSizeErrors(t *testing.T) {
+	validation := &backup.ValidationError{Message: "Backup contains duplicate channels."}
+	for _, test := range []struct {
+		name    string
+		backups *stubBackups
+		body    string
+		status  int
+		message string
+	}{
+		{
+			name: "validation", backups: &stubBackups{err: validation}, body: `{}`, status: http.StatusBadRequest,
+			message: validation.Message,
+		},
+		{
+			name: "too large", backups: &stubBackups{}, body: strings.Repeat("x", maximumImportSize+1),
+			status: http.StatusRequestEntityTooLarge, message: "25 MiB",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			router := chi.NewRouter()
+			Register(router, deps.Deps{Backups: test.backups})
+			request := httptest.NewRequest(http.MethodPost, "/api/backup/import", strings.NewReader(test.body))
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.status || !strings.Contains(response.Body.String(), test.message) {
+				t.Fatalf("status = %d, body = %q", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+type stubBackups struct {
+	result       backup.Export
+	importResult backup.ImportResult
+	imported     []byte
+	err          error
+}
+
+func (s *stubBackups) Export(context.Context) (backup.Export, error) {
 	return s.result, s.err
+}
+
+func (s *stubBackups) Import(_ context.Context, data []byte) (backup.ImportResult, error) {
+	s.imported = append([]byte(nil), data...)
+	return s.importResult, s.err
 }

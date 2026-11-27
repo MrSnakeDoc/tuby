@@ -76,3 +76,16 @@ type BackupCategory struct {
 	Category Category
 	Channels []Channel
 }
+
+type BackupRestore struct {
+	Categories      []BackupRestoreCategory
+	PreservedVideos []Video
+	Reconciliations []BackupReconciliation
+	RestoredAt      time.Time
+}
+
+type BackupRestoreCategory struct {
+	Name      string
+	IsDefault bool
+	Channels  []Channel
+}

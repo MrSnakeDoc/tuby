@@ -59,10 +59,12 @@ func New() (*App, error) {
 	}
 	buildID := version.BuildID()
 	updates := events.New(buildID)
-	subscriptions := subscription.NewDefaultWithNotifications(
+	backupCoordinator := backup.NewCoordinator()
+	subscriptions := subscription.NewDefaultWithNotificationsAndCoordinator(
 		database,
 		log.Named("subscriptions"),
 		subscription.NotificationConfig{Enabled: cfg.Navire.Enabled, Messages: cfg.Navire.Messages},
+		backupCoordinator,
 		updates,
 	)
 	videoDurations := videoduration.NewDefault(database, log.Named("video_duration"), updates)
@@ -77,12 +79,13 @@ func New() (*App, error) {
 				InitialWait: cfg.Navire.RetryInitialWait,
 				MaxWait:     cfg.Navire.RetryMaxWait,
 			},
+			backupCoordinator,
 		)
 	}
 	dependencies := deps.Deps{
 		Templates:            templates,
 		Store:                database,
-		Backups:              backup.New(database),
+		Backups:              backup.New(database, backupCoordinator),
 		Subscriptions:        subscriptions,
 		VideoDurations:       videoDurations,
 		Updates:              updates,

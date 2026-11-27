@@ -19,12 +19,17 @@ type Export struct {
 }
 
 type Service struct {
-	store snapshotStore
-	now   func() time.Time
+	store       snapshotStore
+	coordinator *Coordinator
+	now         func() time.Time
 }
 
-func New(database snapshotStore) *Service {
-	return &Service{store: database, now: time.Now}
+func New(database snapshotStore, coordinators ...*Coordinator) *Service {
+	var coordinator *Coordinator
+	if len(coordinators) > 0 {
+		coordinator = coordinators[0]
+	}
+	return &Service{store: database, coordinator: coordinator, now: time.Now}
 }
 
 func (s *Service) Export(ctx context.Context) (Export, error) {

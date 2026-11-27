@@ -34,6 +34,10 @@ type eventLogger interface {
 	Error(string, ...logger.Field)
 }
 
+type deliveryCoordinator interface {
+	BeginDelivery() (func(), bool)
+}
+
 type Worker struct {
 	outbox       outbox
 	publisher    publisher
@@ -41,13 +45,24 @@ type Worker struct {
 	config       Config
 	now          func() time.Time
 	pollInterval time.Duration
+	coordinator  deliveryCoordinator
 }
 
-func NewWorker(database outbox, client publisher, log eventLogger, configuration Config) *Worker {
-	return &Worker{
+func NewWorker(
+	database outbox,
+	client publisher,
+	log eventLogger,
+	configuration Config,
+	coordinators ...deliveryCoordinator,
+) *Worker {
+	worker := &Worker{
 		outbox: database, publisher: client, logger: log, config: configuration,
 		now: time.Now, pollInterval: defaultPollInterval,
 	}
+	if len(coordinators) > 0 {
+		worker.coordinator = coordinators[0]
+	}
+	return worker
 }
 
 func (w *Worker) Run(ctx context.Context) {
@@ -70,6 +85,11 @@ func (w *Worker) processDue(ctx context.Context) {
 }
 
 func (w *Worker) processNext(ctx context.Context) bool {
+	release, ready := w.beginDelivery()
+	if !ready {
+		return false
+	}
+	defer release()
 	entry, err := w.outbox.NextNotification(ctx, w.now())
 	if err != nil {
 		w.logError(ctx, "Notification outbox read failed", err)
@@ -84,6 +104,13 @@ func (w *Worker) processNext(ctx context.Context) bool {
 		return false
 	}
 	return true
+}
+
+func (w *Worker) beginDelivery() (func(), bool) {
+	if w.coordinator == nil {
+		return func() {}, true
+	}
+	return w.coordinator.BeginDelivery()
 }
 
 func (w *Worker) deliver(ctx context.Context, entry store.OutboxNotification) error {

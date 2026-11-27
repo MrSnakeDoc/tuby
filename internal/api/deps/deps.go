@@ -26,6 +26,7 @@ type VideoDurations interface {
 
 type Backups interface {
 	Export(context.Context) (backup.Export, error)
+	Import(context.Context, []byte) (backup.ImportResult, error)
 }
 
 type Deps struct {
